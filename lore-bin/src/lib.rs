@@ -11,6 +11,9 @@ pub const LORE_VERSION: &str = "0.10.0";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     WindowsX86_64,
+    /// Epic ships no build for this target, so [`fetch_binary`] cannot find
+    /// one: only a mirror that builds it does, see [`fetch_binary_from`].
+    WindowsAarch64,
     LinuxX86_64,
     LinuxAarch64,
     MacOsAarch64,
@@ -27,6 +30,7 @@ impl Target {
             .expect("CARGO_CFG_TARGET_ARCH not set (are you in a build script?)");
         match (os.as_str(), arch.as_str()) {
             ("windows", "x86_64") => Some(Self::WindowsX86_64),
+            ("windows", "aarch64") => Some(Self::WindowsAarch64),
             ("linux", "x86_64") => Some(Self::LinuxX86_64),
             ("linux", "aarch64") => Some(Self::LinuxAarch64),
             ("macos", "aarch64") => Some(Self::MacOsAarch64),
@@ -38,7 +42,7 @@ impl Target {
 /// The file name of the Lore dynamic library on the given target.
 pub fn library_file_name(target: Target) -> &'static str {
     match target {
-        Target::WindowsX86_64 => "lore.dll",
+        Target::WindowsX86_64 | Target::WindowsAarch64 => "lore.dll",
         Target::LinuxX86_64 | Target::LinuxAarch64 => "liblore.so",
         Target::MacOsAarch64 => "liblore.dylib",
     }
@@ -46,10 +50,12 @@ pub fn library_file_name(target: Target) -> &'static str {
 
 /// The name of the Lore release asset holding the library for the given
 /// target, as the Lore GitHub release names it: a zip on Windows, a tar.gz
-/// elsewhere. A mirror of the release keeps the same names.
+/// elsewhere. A mirror of the release keeps the same names, and names a
+/// target Epic does not build, [`Target::WindowsAarch64`], as Epic would.
 pub fn archive_name(target: Target) -> String {
     let (triple, archive_ext) = match target {
         Target::WindowsX86_64 => ("x86_64-pc-windows-msvc", "zip"),
+        Target::WindowsAarch64 => ("aarch64-pc-windows-msvc", "zip"),
         Target::LinuxX86_64 => ("x86_64-unknown-linux-gnu", "tar.gz"),
         Target::LinuxAarch64 => ("aarch64-unknown-linux-gnu-neoverse-512tvb", "tar.gz"),
         Target::MacOsAarch64 => ("aarch64-apple-darwin", "tar.gz"),
