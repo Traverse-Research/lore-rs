@@ -6,9 +6,9 @@
 use crate::string::{raw_str, raw_str_array};
 use crate::{Event, GlobalArgs, LoreError, RawGlobals};
 use lore_sys::{
-    lore_address_t, lore_auth_login_with_token_args_t, lore_branch_info_args_t,
-    lore_branch_push_args_t, lore_branch_switch_args_t, lore_bytes_mut_t, lore_bytes_t,
-    lore_context_t, lore_event_callback_config_t, lore_event_t, lore_event_tag_t,
+    lore_address_t, lore_auth_login_with_token_args_t, lore_branch_create_args_t,
+    lore_branch_info_args_t, lore_branch_push_args_t, lore_branch_switch_args_t, lore_bytes_mut_t,
+    lore_bytes_t, lore_context_t, lore_event_callback_config_t, lore_event_t, lore_event_tag_t,
     lore_file_info_args_t, lore_file_stage_args_t, lore_file_unstage_args_t, lore_global_args_t,
     lore_hash_t, lore_key_type_t, lore_partition_t, lore_repository_clone_args_t,
     lore_repository_info_args_t, lore_repository_instance_list_args_t,
@@ -2168,6 +2168,54 @@ pub fn branch_push(
     unsafe {
         call_with_callback(
             lore.lore_branch_push,
+            command,
+            globals,
+            &args.to_raw(),
+            callback,
+        )
+    }
+}
+
+/// Arguments for [`branch_create`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BranchCreateArgs<'a> {
+    /// Name of the branch to create.
+    pub branch: &'a str,
+    /// Category of the branch; empty for none.
+    pub category: &'a str,
+    /// Explicit id for the branch, as 32 hex characters; empty lets Lore pick one.
+    pub id: &'a str,
+}
+
+impl BranchCreateArgs<'_> {
+    /// The raw struct to hand to Lore, borrowing the same text `self` does.
+    fn to_raw(self) -> lore_branch_create_args_t {
+        lore_branch_create_args_t {
+            branch: raw_str(self.branch),
+            category: raw_str(self.category),
+            id: raw_str(self.id),
+        }
+    }
+}
+
+/// Creates a branch at the revision the working tree is on and moves the
+/// working tree onto it, keeping what is staged. The branch only exists
+/// locally until it is pushed. A repository verb: `globals.repository_path`
+/// must hold a `.lore` directory.
+///
+/// This corresponds to `lore_sys::Lore::lore_branch_create`.
+pub fn branch_create(
+    lore: &crate::Lore,
+    command: &'static str,
+    globals: &GlobalArgs,
+    args: BranchCreateArgs<'_>,
+    callback: impl FnMut(Result<Event<'_>, std::str::Utf8Error>) + Send,
+) -> Result<(), LoreError> {
+    // SAFETY: the entry point is the loaded library's own, and the raw struct
+    // borrows from `args`, which lives across the call.
+    unsafe {
+        call_with_callback(
+            lore.lore_branch_create,
             command,
             globals,
             &args.to_raw(),

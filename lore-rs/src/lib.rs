@@ -24,14 +24,15 @@ pub use lore_sys::libloading;
 
 pub mod call;
 pub use call::{
-    call_with_callback, AuthLoginWithTokenArgs, BranchInfoArgs, BranchPushArgs, BranchSwitchArgs,
-    CaseChange, FileInfoArgs, FileStageArgs, FileUnstageArgs, RepositoryCloneArgs,
-    RepositoryInfoArgs, RepositoryStatusArgs, RevisionCommitArgs, RevisionInfoArgs,
-    RevisionSyncArgs, RevisionTreeResolvePathArgs, SharedStoreMode, StorageGetArgs, StorageGetItem,
-    StorageGetMetadataArgs, StorageGetMetadataItem, StorageGetResolvedArgs, StorageGetResolvedItem,
-    StorageMutableCompareAndSwapArgs, StorageMutableCompareAndSwapItem, StorageMutableLoadArgs,
-    StorageMutableLoadItem, StorageOpenArgs, StoragePutArgs, StoragePutItem,
-    StoragePutResolvedArgs, StoragePutResolvedItem, VfsType,
+    call_with_callback, AuthLoginWithTokenArgs, BranchCreateArgs, BranchInfoArgs, BranchPushArgs,
+    BranchSwitchArgs, CaseChange, FileInfoArgs, FileStageArgs, FileUnstageArgs,
+    RepositoryCloneArgs, RepositoryInfoArgs, RepositoryStatusArgs, RevisionCommitArgs,
+    RevisionInfoArgs, RevisionSyncArgs, RevisionTreeResolvePathArgs, SharedStoreMode,
+    StorageGetArgs, StorageGetItem, StorageGetMetadataArgs, StorageGetMetadataItem,
+    StorageGetResolvedArgs, StorageGetResolvedItem, StorageMutableCompareAndSwapArgs,
+    StorageMutableCompareAndSwapItem, StorageMutableLoadArgs, StorageMutableLoadItem,
+    StorageOpenArgs, StoragePutArgs, StoragePutItem, StoragePutResolvedArgs,
+    StoragePutResolvedItem, VfsType,
 };
 
 mod string;

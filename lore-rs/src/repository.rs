@@ -7,10 +7,10 @@ use lore_sys::{
 };
 
 use crate::{
-    BranchId, BranchInfoArgs, BranchPushArgs, BranchSwitchArgs, Event, FileStageArgs,
-    FileUnstageArgs, GlobalArgs, InstanceId, Lore, LoreError, NodeKind, RepositoryCloneArgs,
-    RepositoryId, RepositoryInfoArgs, RepositoryStatusArgs, Revision, RevisionCommitArgs,
-    RevisionInfoArgs, RevisionSyncArgs,
+    BranchCreateArgs, BranchId, BranchInfoArgs, BranchPushArgs, BranchSwitchArgs, Event,
+    FileStageArgs, FileUnstageArgs, GlobalArgs, InstanceId, Lore, LoreError, NodeKind,
+    RepositoryCloneArgs, RepositoryId, RepositoryInfoArgs, RepositoryStatusArgs, Revision,
+    RevisionCommitArgs, RevisionInfoArgs, RevisionSyncArgs,
 };
 
 /// A local repository instance — the directory holding `.lore` — together
@@ -1291,6 +1291,18 @@ impl Repository {
             return Err(missing(COMMAND, "branch_push"));
         }
         Ok(Pushed { pushes, uploads })
+    }
+
+    /// Creates a branch at the revision the working tree is on and moves the
+    /// working tree onto it, keeping what is staged. The server learns of the
+    /// branch when it is first [pushed](Self::push), which works before
+    /// anything is committed on it.
+    ///
+    /// This corresponds to `lore_sys::Lore::lore_branch_create`.
+    pub fn create_branch(&self, args: BranchCreateArgs<'_>) -> Result<(), LoreError> {
+        crate::call::branch_create(self.lore, "branch::create", &self.globals, args, |event| {
+            crate::log_event(&event)
+        })
     }
 
     /// Switches the working tree to another branch.
