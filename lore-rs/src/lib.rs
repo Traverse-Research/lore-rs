@@ -24,8 +24,8 @@ pub use lore_sys::libloading;
 
 pub mod call;
 pub use call::{
-    call_with_callback, AuthLoginWithTokenArgs, BranchCreateArgs, BranchInfoArgs, BranchPushArgs,
-    BranchSwitchArgs, CaseChange, FileInfoArgs, FileStageArgs, FileUnstageArgs,
+    call_with_callback, AuthLoginWithTokenArgs, BranchCreateArgs, BranchInfoArgs, BranchListArgs,
+    BranchPushArgs, BranchSwitchArgs, CaseChange, FileInfoArgs, FileStageArgs, FileUnstageArgs,
     RepositoryCloneArgs, RepositoryInfoArgs, RepositoryStatusArgs, RevisionCommitArgs,
     RevisionInfoArgs, RevisionSyncArgs, RevisionTreeResolvePathArgs, SharedStoreMode,
     StorageGetArgs, StorageGetItem, StorageGetMetadataArgs, StorageGetMetadataItem,
@@ -60,10 +60,10 @@ pub use auth::UserInfo;
 
 mod repository;
 pub use repository::{
-    BranchInfo, BranchLocation, CloneCount, Cloned, Commit, CommitCount, FileAction, FileChange,
-    InstanceInfo, InstanceStaleness, Push, Pushed, Repository, RepositoryInfo, RevisionInfo,
-    StageCount, Staged, Status, StatusCount, StatusFile, StatusSummary, Switched, Sync,
-    SyncRevision, UnstageCount, Unstaged, Uploaded,
+    BranchInfo, BranchListEntry, BranchLocation, CloneCount, Cloned, Commit, CommitCount,
+    FileAction, FileChange, InstanceInfo, InstanceStaleness, Push, Pushed, Repository,
+    RepositoryInfo, RevisionInfo, StageCount, Staged, Status, StatusCount, StatusFile,
+    StatusSummary, Switched, Sync, SyncRevision, UnstageCount, Unstaged, Uploaded,
 };
 
 mod store;
