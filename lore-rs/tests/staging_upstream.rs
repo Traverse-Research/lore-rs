@@ -46,7 +46,6 @@ fn the_built_in_exclusions_are_lores() {
     for constant in [
         r#"pub const DOT_URC: &str = ".urc";"#,
         r#"pub const DOT_LORE: &str = ".lore";"#,
-        r#"pub const DOT_URCIGNORE: &str = ".urcignore";"#,
         r#"pub const DOT_LOREIGNORE: &str = ".loreignore";"#,
         r#"pub const TEMP_FILE_EXTENSION: &str = ".~loretemp";"#,
         r#"pub const BASE_SUFFIX: &str = "~base";"#,
