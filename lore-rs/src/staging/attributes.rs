@@ -2,13 +2,30 @@
 //! hashed or committed, so that a checkout with `\r\n` and one with `\n` read
 //! and store the same bytes.
 
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
-/// Where a project names its text files, relative to its root.
+/// The directory that marks the root of a breda workspace, and holds its
+/// [`ASSET_ATTRIBUTES`].
+pub const WORKSPACE_DIR: &str = ".breda";
+
+/// Where a workspace names its text files, relative to its root.
 pub const ASSET_ATTRIBUTES: &str = ".breda/.asset-attributes";
 
-/// What a new project's [`ASSET_ATTRIBUTES`] starts with: the text formats
-/// breda reads as raw assets.
+/// The workspace `path` is in: the nearest of it and its ancestors that holds
+/// a [`WORKSPACE_DIR`]. `path` is used as given, so pass an absolute one to
+/// look above the working directory.
+pub fn find_workspace(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|dir| dir.join(WORKSPACE_DIR).is_dir())
+        .map(Path::to_path_buf)
+}
+
+/// What [`AssetAttributes::load_or_create`] writes into a workspace that has
+/// no [`ASSET_ATTRIBUTES`], and what `bonk init` and `bonk new` start a project
+/// with: the text formats breda reads as raw assets.
 pub const DEFAULT_ASSET_ATTRIBUTES: &str = "\
 # Which files are text: their line endings are normalized to `\\n` before they
 # are hashed or committed, so every checkout reads and stores the same bytes.
@@ -16,7 +33,7 @@ pub const DEFAULT_ASSET_ATTRIBUTES: &str = "\
 #
 # One rule a line: a pattern, then `text` or `binary`. The last rule that
 # matches a file wins. A pattern without `/` matches a file name at any depth;
-# one with `/` matches the path from the project root. Matching ignores case.
+# one with `/` matches the path from the workspace root. Matching ignores case.
 *.hlsl text
 *.hlsli text
 *.h text
@@ -74,19 +91,33 @@ struct Rule {
 }
 
 impl AssetAttributes {
-    /// The [`ASSET_ATTRIBUTES`] of the project at `root`. A project without
-    /// one has no text files.
+    /// The [`ASSET_ATTRIBUTES`] of the workspace at `workspace`, which is
+    /// written with [`DEFAULT_ASSET_ATTRIBUTES`] first when it has none, so a
+    /// workspace has the file whichever tool reads it first.
+    ///
+    /// Should the file not be writable, the defaults are still what is
+    /// returned, which is what the file would have said.
     ///
     /// # Errors
     ///
     /// When the file cannot be read for any reason but its absence, or holds a
     /// line that is not a rule.
-    pub fn load(root: &Path) -> Result<Self, LoadAttributesError> {
-        match std::fs::read_to_string(root.join(ASSET_ATTRIBUTES)) {
-            Ok(text) => Self::parse(&text).map_err(LoadAttributesError::Parse),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(LoadAttributesError::Io(error)),
-        }
+    pub fn load_or_create(workspace: &Path) -> Result<Self, LoadAttributesError> {
+        let path = workspace.join(ASSET_ATTRIBUTES);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(error) = write_new(&path, DEFAULT_ASSET_ATTRIBUTES) {
+                    log::warn!(
+                        "Could not write the default `{}`, using it unwritten: {error}",
+                        path.display()
+                    );
+                }
+                DEFAULT_ASSET_ATTRIBUTES.to_owned()
+            }
+            Err(error) => return Err(LoadAttributesError::Io(error)),
+        };
+        Self::parse(&text).map_err(LoadAttributesError::Parse)
     }
 
     /// Rules from the content of an attributes file: `<pattern> text` or
@@ -132,7 +163,18 @@ impl AssetAttributes {
         Ok(Self { rules })
     }
 
-    /// How the file at `path`, relative to the project root, is stored.
+    /// How the file at `file` in `workspace` is stored: [`Self::kind`] of its
+    /// path relative to the workspace root. A file outside the workspace,
+    /// or given in another form than `workspace` (one relative, the other
+    /// absolute), is [`FileKind::Binary`].
+    pub fn kind_in(&self, workspace: &Path, file: &Path) -> FileKind {
+        match file.strip_prefix(workspace).ok().and_then(Path::to_str) {
+            Some(relative) => self.kind(relative),
+            None => FileKind::Binary,
+        }
+    }
+
+    /// How the file at `path`, relative to the workspace root, is stored.
     pub fn kind(&self, path: &str) -> FileKind {
         let path = path.replace('\\', "/");
         let path = path
@@ -150,8 +192,8 @@ impl AssetAttributes {
             .map_or(FileKind::Binary, |rule| rule.kind)
     }
 
-    /// Puts `data`, the content of the file at `path`, in the form it is
-    /// hashed and committed in.
+    /// Puts `data`, the content of the file at `path` relative to the
+    /// workspace root, in the form it is hashed and committed in.
     pub fn normalize(&self, path: &str, data: &mut Vec<u8>) {
         if self.kind(path) == FileKind::Text {
             normalize_line_endings(data);
@@ -159,7 +201,25 @@ impl AssetAttributes {
     }
 }
 
-/// Why [`AssetAttributes::load`] failed.
+/// Writes `text` to `path`, its directory included, unless something is there
+/// already: another process may have just written it.
+fn write_new(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => file.write_all(text.as_bytes()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Why [`AssetAttributes::load_or_create`] failed.
 #[derive(Debug)]
 pub enum LoadAttributesError {
     Io(std::io::Error),

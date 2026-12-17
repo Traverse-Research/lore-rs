@@ -99,8 +99,9 @@ impl LoreIgnore {
     ///
     /// # Errors
     ///
-    /// When a rule is one Lore refuses. Lore then applies no filter at all, so
-    /// a caller that stages on its own should refuse to.
+    /// When a rule is one Lore refuses. Lore itself then drops the whole
+    /// filter and takes every path in; staging has to stop instead, not stage
+    /// unfiltered.
     pub fn load(root: &Path) -> Result<Self, IgnoreError> {
         let mut path = root.join(LOREIGNORE);
         if !path.exists() {
