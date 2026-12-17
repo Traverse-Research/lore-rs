@@ -17,9 +17,6 @@ use std::{fmt, path::Path};
 /// The file Lore reads its ignore rules from, at the root of a working tree.
 pub const LOREIGNORE: &str = ".loreignore";
 
-/// What Lore reads when there is no [`LOREIGNORE`].
-pub const LEGACY_IGNORE: &str = ".urcignore";
-
 /// What Lore excludes from every working tree after the authored rules, so no
 /// rule can take it back in: its own directories, the copies a conflicted
 /// merge leaves beside a file, and its temporary files. From `filter::load`.
@@ -93,9 +90,11 @@ impl State {
 
 impl LoreIgnore {
     /// The filter Lore applies to the working tree at `root`: the rules of its
-    /// [`LOREIGNORE`], or of its [`LEGACY_IGNORE`] when it has none, then
-    /// Lore's built-in exclusions. A working tree with neither file only has
-    /// the built-in ones.
+    /// [`LOREIGNORE`], then Lore's built-in exclusions. A working tree without
+    /// one only has the built-in ones.
+    ///
+    /// Lore falls back to a `.urcignore`, from before it was called Lore,
+    /// when there is no [`LOREIGNORE`]. That fallback is left out here.
     ///
     /// # Errors
     ///
@@ -103,14 +102,7 @@ impl LoreIgnore {
     /// filter and takes every path in; staging has to stop instead, not stage
     /// unfiltered.
     pub fn load(root: &Path) -> Result<Self, IgnoreError> {
-        let mut path = root.join(LOREIGNORE);
-        if !path.exists() {
-            let legacy = root.join(LEGACY_IGNORE);
-            if legacy.exists() {
-                path = legacy;
-            }
-        }
-        let text = std::fs::read(&path).unwrap_or_default();
+        let text = std::fs::read(root.join(LOREIGNORE)).unwrap_or_default();
         Self::for_working_tree(&text)
     }
 

@@ -22,7 +22,7 @@ pub use attributes::{
     find_workspace, normalize_line_endings, AssetAttributes, AttributesError, FileKind,
     LoadAttributesError, ASSET_ATTRIBUTES, DEFAULT_ASSET_ATTRIBUTES, WORKSPACE_DIR,
 };
-pub use ignore::{IgnoreError, LoreIgnore, LEGACY_IGNORE, LOREIGNORE};
+pub use ignore::{IgnoreError, LoreIgnore, LOREIGNORE};
 
 /// The names of breda's manifests. They list a crate's assets and belong to its
 /// code, so they are never staged into Lore, whatever `.loreignore` says.
