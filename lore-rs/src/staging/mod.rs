@@ -6,7 +6,9 @@
 //!   Lore's C API does not expose it, so this is a copy kept in step with the
 //!   `lore` submodule.
 //! - [`AssetAttributes`]: which files are text, whose line endings are
-//!   normalized before they are hashed or committed.
+//!   normalized before they are hashed or committed. Paths are relative to the
+//!   workspace root, see [`find_workspace`]; the workspace gets the default
+//!   rules the first time any tool reads them.
 //! - [`is_manifest`]: breda's manifests, which belong to the code and stay in
 //!   git.
 //!
@@ -17,8 +19,8 @@ mod attributes;
 mod ignore;
 
 pub use attributes::{
-    normalize_line_endings, AssetAttributes, AttributesError, FileKind, LoadAttributesError,
-    ASSET_ATTRIBUTES, DEFAULT_ASSET_ATTRIBUTES,
+    find_workspace, normalize_line_endings, AssetAttributes, AttributesError, FileKind,
+    LoadAttributesError, ASSET_ATTRIBUTES, DEFAULT_ASSET_ATTRIBUTES, WORKSPACE_DIR,
 };
 pub use ignore::{IgnoreError, LoreIgnore, LEGACY_IGNORE, LOREIGNORE};
 

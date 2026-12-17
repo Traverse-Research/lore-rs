@@ -1,10 +1,20 @@
 //! The rules `lore_rs::staging` adds on top of Lore's matcher, and the
 //! `.loreignore`s breda projects actually have.
 
+use std::path::{Path, PathBuf};
+
 use lore_rs::staging::{
-    is_manifest, normalize_line_endings, AssetAttributes, FileKind, LoreIgnore,
-    DEFAULT_ASSET_ATTRIBUTES,
+    find_workspace, is_manifest, normalize_line_endings, AssetAttributes, FileKind, LoreIgnore,
+    ASSET_ATTRIBUTES, DEFAULT_ASSET_ATTRIBUTES,
 };
+
+/// An empty directory of the test's own, under the target directory.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
 
 /// What `bonk init` writes: everything out, then the directories Lore
 /// versions back in, with all below them.
@@ -132,4 +142,65 @@ fn only_crlf_pairs_collapse() {
     let mut data = b"\r\r\n\n\r\nx\r".to_vec();
     normalize_line_endings(&mut data);
     assert_eq!(data, b"\r\n\n\nx\r");
+}
+
+#[test]
+fn a_workspace_without_attributes_gets_the_defaults_written() {
+    let workspace = scratch("attributes-created");
+    let attributes = AssetAttributes::load_or_create(&workspace).unwrap();
+    assert_eq!(attributes.kind("w.yaml"), FileKind::Text);
+    assert_eq!(
+        std::fs::read_to_string(workspace.join(ASSET_ATTRIBUTES)).unwrap(),
+        DEFAULT_ASSET_ATTRIBUTES
+    );
+}
+
+#[test]
+fn existing_attributes_are_read_not_replaced() {
+    let workspace = scratch("attributes-kept");
+    std::fs::create_dir_all(workspace.join(".breda")).unwrap();
+    std::fs::write(workspace.join(ASSET_ATTRIBUTES), "*.txt text\n").unwrap();
+    let attributes = AssetAttributes::load_or_create(&workspace).unwrap();
+    assert_eq!(attributes.kind("notes.txt"), FileKind::Text);
+    assert_eq!(attributes.kind("w.yaml"), FileKind::Binary);
+    assert_eq!(
+        std::fs::read_to_string(workspace.join(ASSET_ATTRIBUTES)).unwrap(),
+        "*.txt text\n"
+    );
+}
+
+#[test]
+fn broken_attributes_are_an_error_not_a_reset() {
+    let workspace = scratch("attributes-broken");
+    std::fs::create_dir_all(workspace.join(".breda")).unwrap();
+    std::fs::write(workspace.join(ASSET_ATTRIBUTES), "*.yaml txt\n").unwrap();
+    assert!(AssetAttributes::load_or_create(&workspace).is_err());
+}
+
+#[test]
+fn the_workspace_is_the_nearest_directory_with_a_breda_directory() {
+    let root = scratch("workspace-found");
+    std::fs::create_dir_all(root.join(".breda")).unwrap();
+    let deep = root.join("local-assets/models/cube");
+    std::fs::create_dir_all(&deep).unwrap();
+    assert_eq!(find_workspace(&deep).as_deref(), Some(root.as_path()));
+    assert_eq!(find_workspace(&root).as_deref(), Some(root.as_path()));
+}
+
+#[test]
+fn attributes_match_the_path_from_the_workspace_root() {
+    let attributes = AssetAttributes::parse("/local-assets/*.json text\n").unwrap();
+    let workspace = Path::new("C:/work/project");
+    assert_eq!(
+        attributes.kind_in(workspace, &workspace.join("local-assets/a.json")),
+        FileKind::Text
+    );
+    assert_eq!(
+        attributes.kind_in(workspace, &workspace.join("sub/local-assets/a.json")),
+        FileKind::Binary
+    );
+    assert_eq!(
+        attributes.kind_in(workspace, Path::new("C:/elsewhere/local-assets/a.json")),
+        FileKind::Binary
+    );
 }
