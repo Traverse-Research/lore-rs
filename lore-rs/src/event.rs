@@ -881,13 +881,48 @@ pub fn log_event(event: &Result<Event<'_>, std::str::Utf8Error>) {
         return;
     };
 
-    let level = match *level {
+    log::log!(target: "lore", log_level(*level), "{message}");
+}
+
+fn log_level(level: lore_log_level_t) -> log::Level {
+    match level {
         LORE_LOG_LEVEL_ERROR => log::Level::Error,
         LORE_LOG_LEVEL_WARN => log::Level::Warn,
         LORE_LOG_LEVEL_INFO => log::Level::Info,
         LORE_LOG_LEVEL_TRACE => log::Level::Trace,
         _ => log::Level::Debug,
-    };
+    }
+}
 
-    log::log!(target: "lore", level, "{message}");
+/// [`log_event`] for a mutable load, which holds Lore's error lines back until the call has
+/// answered. Lore counts a key with no mapping as a failed item, and logs
+/// `"{failed}/{total} mutable_load items failed"` as an error for it, while to
+/// [`Store::resolve`](crate::Store::resolve) a miss is an answer: asking whether a key is mapped
+/// would log an error each time it is not.
+#[derive(Default)]
+pub(crate) struct MutableLoadLog {
+    errors: Vec<String>,
+}
+
+impl MutableLoadLog {
+    /// Forwards `event` as [`log_event`] does, unless it is an error line, which is held.
+    pub(crate) fn record(&mut self, event: &Result<Event<'_>, std::str::Utf8Error>) {
+        match event {
+            Ok(Event::Log { level, message }) if log_level(*level) == log::Level::Error => {
+                self.errors.push((*message).to_owned());
+            }
+            _ => log_event(event),
+        }
+    }
+
+    /// Logs the held error lines, but for Lore's count of failed items when every item that
+    /// failed was only a miss, `only_misses`.
+    pub(crate) fn finish(self, only_misses: bool) {
+        for message in self.errors {
+            if only_misses && message.contains("mutable_load items failed") {
+                continue;
+            }
+            log::log!(target: "lore", log::Level::Error, "{message}");
+        }
+    }
 }

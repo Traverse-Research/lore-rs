@@ -6,6 +6,7 @@ use lore_sys::{
     lore_store_t, LORE_ERROR_CODE_NONE, LORE_KEY_TYPE_RESOLVE,
 };
 
+use crate::event::MutableLoadLog;
 use crate::{
     Address, Backend, ContextId, ErrorCode, Event, GlobalArgs, Lore, LoreError, RepositoryId,
     ResolveKey, Revision, RevisionTree, StorageGetArgs, StorageGetItem, StorageGetMetadataArgs,
@@ -615,6 +616,7 @@ impl Store {
         context: ContextId,
     ) -> Result<Option<Address>, LoreError> {
         let mut completion: Option<(Revision, lore_error_code_t)> = None;
+        let mut log = MutableLoadLog::default();
 
         let result = crate::call::storage_mutable_load(
             self.lore,
@@ -630,7 +632,7 @@ impl Store {
                 }],
             },
             |event| {
-                crate::log_event(&event);
+                log.record(&event);
 
                 if let Ok(Event::StorageMutableLoadItemComplete {
                     value, error_code, ..
@@ -640,6 +642,8 @@ impl Store {
                 }
             },
         );
+
+        log.finish(completion.is_some_and(|(_, code)| is_miss_or_success(code)));
 
         let Some((hash, code)) = completion else {
             result?;
@@ -693,6 +697,7 @@ impl Store {
             .collect::<Vec<_>>();
 
         let mut completions: Vec<Option<(Revision, lore_error_code_t)>> = vec![None; items.len()];
+        let mut log = MutableLoadLog::default();
 
         let result = crate::call::storage_mutable_load(
             self.lore,
@@ -703,7 +708,7 @@ impl Store {
                 items: &raw_items,
             },
             |event| {
-                crate::log_event(&event);
+                log.record(&event);
 
                 if let Ok(Event::StorageMutableLoadItemComplete {
                     id,
@@ -721,6 +726,12 @@ impl Store {
                     }
                 }
             },
+        );
+
+        log.finish(
+            completions
+                .iter()
+                .all(|completion| completion.is_some_and(|(_, code)| is_miss_or_success(code))),
         );
 
         resolve_outcomes(items, completions, result)
@@ -1512,6 +1523,14 @@ fn resolved_address(hash: Revision, context: ContextId) -> Option<Address> {
 /// order the items were given, by the same rules as [`put_outcomes`] — except
 /// that a miss is the item's answer, [`None`], rather than its failure.
 #[allow(clippy::type_complexity)]
+/// Whether a mutable load item answered: it was found, or has no mapping.
+fn is_miss_or_success(code: lore_error_code_t) -> bool {
+    matches!(
+        ErrorCode::from_raw(code),
+        None | Some(ErrorCode::AddressNotFound)
+    )
+}
+
 fn resolve_outcomes(
     items: &[GetResolvedItem],
     completions: Vec<Option<(Revision, lore_error_code_t)>>,
