@@ -12,5 +12,7 @@ keywords = ["lore", "bindings", "ffi", "version-control"]
 rust-version = "1.74"
 
 [dependencies]
+# Lore's own copy, with its `**` fix, so `staging::LoreIgnore` matches as Lore does.
+glob-match = { path = "../lore/vendor/glob-match" }
 log = "0.4.4"
 lore-sys.workspace = true
