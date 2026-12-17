@@ -73,3 +73,5 @@ pub use store::{
 
 mod revision_tree;
 pub use revision_tree::{Child, Node, RevisionTree, TreeInfo};
+
+pub mod staging;
