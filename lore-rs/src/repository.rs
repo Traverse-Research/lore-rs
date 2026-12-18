@@ -7,10 +7,10 @@ use lore_sys::{
 };
 
 use crate::{
-    BranchId, BranchInfoArgs, BranchPushArgs, BranchSwitchArgs, Event, FileStageArgs,
-    FileUnstageArgs, GlobalArgs, InstanceId, Lore, LoreError, NodeKind, RepositoryCloneArgs,
-    RepositoryId, RepositoryInfoArgs, RepositoryStatusArgs, Revision, RevisionCommitArgs,
-    RevisionInfoArgs, RevisionSyncArgs,
+    BranchCreateArgs, BranchId, BranchInfoArgs, BranchListArgs, BranchPushArgs, BranchSwitchArgs,
+    Event, FileStageArgs, FileUnstageArgs, GlobalArgs, InstanceId, Lore, LoreError, NodeKind,
+    RepositoryCloneArgs, RepositoryId, RepositoryInfoArgs, RepositoryStatusArgs, Revision,
+    RevisionCommitArgs, RevisionInfoArgs, RevisionSyncArgs,
 };
 
 /// A local repository instance — the directory holding `.lore` — together
@@ -590,6 +590,26 @@ impl CloneCount {
         }
     }
 }
+/// A branch a [`branches`](Repository::branches) listing names.
+#[derive(Debug, Clone)]
+pub struct BranchListEntry {
+    /// Where it was listed from. A branch both here and on the server is
+    /// listed once from each.
+    pub location: BranchLocation,
+    pub id: BranchId,
+    pub name: String,
+    pub category: String,
+    /// Tip at [`Self::location`]; [`None`] when there is none.
+    pub latest: Option<Revision>,
+    pub creator: String,
+    /// Seconds since the Unix epoch for a branch created on a server,
+    /// milliseconds for one created by a client.
+    pub created: u64,
+    /// The branch the working tree is on.
+    pub is_current: bool,
+    pub archived: bool,
+}
+
 /// Which side a branch was found on: `lore_branch_location_t` as an enum,
 /// with [`Self::Other`] for the reason [`FileAction`] has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1291,6 +1311,55 @@ impl Repository {
             return Err(missing(COMMAND, "branch_push"));
         }
         Ok(Pushed { pushes, uploads })
+    }
+
+    /// Lists the repository's branches, those of the local store and those on
+    /// the server.
+    ///
+    /// This corresponds to `lore_sys::Lore::lore_branch_list`.
+    pub fn branches(&self, args: BranchListArgs) -> Result<Vec<BranchListEntry>, LoreError> {
+        let mut branches = Vec::new();
+        crate::call::branch_list(self.lore, "branch::list", &self.globals, args, |event| {
+            crate::log_event(&event);
+
+            if let Ok(Event::BranchListEntry {
+                location,
+                id,
+                name,
+                category,
+                latest,
+                creator,
+                created,
+                is_current,
+                archived,
+            }) = event
+            {
+                branches.push(BranchListEntry {
+                    location: BranchLocation::from_raw(location),
+                    id: BranchId::from_raw(id),
+                    name: name.to_owned(),
+                    category: category.to_owned(),
+                    latest: present(latest),
+                    creator: creator.to_owned(),
+                    created,
+                    is_current,
+                    archived,
+                });
+            }
+        })?;
+        Ok(branches)
+    }
+
+    /// Creates a branch at the revision the working tree is on and moves the
+    /// working tree onto it, keeping what is staged. The server learns of the
+    /// branch when it is first [pushed](Self::push), which works before
+    /// anything is committed on it.
+    ///
+    /// This corresponds to `lore_sys::Lore::lore_branch_create`.
+    pub fn create_branch(&self, args: BranchCreateArgs<'_>) -> Result<(), LoreError> {
+        crate::call::branch_create(self.lore, "branch::create", &self.globals, args, |event| {
+            crate::log_event(&event)
+        })
     }
 
     /// Switches the working tree to another branch.

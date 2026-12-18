@@ -6,12 +6,12 @@ use lore_sys::{
     lore_log_level_t, lore_node_id_t, lore_node_type_t, lore_repository_clone_count_data_t,
     lore_repository_id_t, lore_revision_commit_count_data_t, LORE_EVENT_AUTH_IDENTITY,
     LORE_EVENT_AUTH_URL, LORE_EVENT_AUTH_USER_INFO, LORE_EVENT_AUTH_USER_TOKEN,
-    LORE_EVENT_BRANCH_INFO, LORE_EVENT_BRANCH_PUSH, LORE_EVENT_BRANCH_PUSH_FRAGMENT_END,
-    LORE_EVENT_BRANCH_SWITCH_END, LORE_EVENT_COMPLETE, LORE_EVENT_END, LORE_EVENT_ERROR,
-    LORE_EVENT_FILE_INFO, LORE_EVENT_FILE_STAGE_END, LORE_EVENT_FILE_STAGE_FILE,
-    LORE_EVENT_FILE_STAGE_REVISION, LORE_EVENT_FILE_UNSTAGE_END, LORE_EVENT_FILE_UNSTAGE_FILE,
-    LORE_EVENT_FILE_UNSTAGE_REVISION, LORE_EVENT_LOG, LORE_EVENT_PATH_IGNORE,
-    LORE_EVENT_REPOSITORY_CLONE_END, LORE_EVENT_REPOSITORY_CLONE_PROGRESS,
+    LORE_EVENT_BRANCH_INFO, LORE_EVENT_BRANCH_LIST_ENTRY, LORE_EVENT_BRANCH_PUSH,
+    LORE_EVENT_BRANCH_PUSH_FRAGMENT_END, LORE_EVENT_BRANCH_SWITCH_END, LORE_EVENT_COMPLETE,
+    LORE_EVENT_END, LORE_EVENT_ERROR, LORE_EVENT_FILE_INFO, LORE_EVENT_FILE_STAGE_END,
+    LORE_EVENT_FILE_STAGE_FILE, LORE_EVENT_FILE_STAGE_REVISION, LORE_EVENT_FILE_UNSTAGE_END,
+    LORE_EVENT_FILE_UNSTAGE_FILE, LORE_EVENT_FILE_UNSTAGE_REVISION, LORE_EVENT_LOG,
+    LORE_EVENT_PATH_IGNORE, LORE_EVENT_REPOSITORY_CLONE_END, LORE_EVENT_REPOSITORY_CLONE_PROGRESS,
     LORE_EVENT_REPOSITORY_DATA, LORE_EVENT_REPOSITORY_INSTANCE,
     LORE_EVENT_REPOSITORY_STATE_DUMP_NODE, LORE_EVENT_REPOSITORY_STATUS_COUNT,
     LORE_EVENT_REPOSITORY_STATUS_FILE, LORE_EVENT_REPOSITORY_STATUS_REVISION,
@@ -124,6 +124,22 @@ pub enum Event<'a> {
         branch_point: lore_hash_t,
         creator: &'a str,
         created: u64,
+        archived: bool,
+    },
+    /// One per branch a `branch_list` lists. The `stack` of branch points the
+    /// raw event also carries is not decoded.
+    BranchListEntry {
+        /// Where the branch was listed from: the local store or the server.
+        location: lore_branch_location_t,
+        id: lore_branch_id_t,
+        name: &'a str,
+        category: &'a str,
+        /// Tip at `location`, zero when there is none.
+        latest: lore_hash_t,
+        creator: &'a str,
+        created: u64,
+        /// The branch the working tree is on.
+        is_current: bool,
         archived: bool,
     },
     /// One per repository a `branch_push` pushes, with the tips on both sides
@@ -571,6 +587,17 @@ impl<'a> Event<'a> {
                     creator: data.branch_info.creator.try_to_str()?,
                     created: data.branch_info.created,
                     archived: data.branch_info.archived != 0,
+                },
+                LORE_EVENT_BRANCH_LIST_ENTRY => Self::BranchListEntry {
+                    location: data.branch_list_entry.location,
+                    id: data.branch_list_entry.id,
+                    name: data.branch_list_entry.name.try_to_str()?,
+                    category: data.branch_list_entry.category.try_to_str()?,
+                    latest: data.branch_list_entry.latest,
+                    creator: data.branch_list_entry.creator.try_to_str()?,
+                    created: data.branch_list_entry.created,
+                    is_current: data.branch_list_entry.is_current != 0,
+                    archived: data.branch_list_entry.archived != 0,
                 },
                 LORE_EVENT_BRANCH_PUSH => Self::BranchPush {
                     remote: data.branch_push.remote.try_to_str()?,
