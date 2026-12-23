@@ -9,8 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # `lore-rs` builds Lore's `glob-match` from it, and its tests read it.
+          submodules: true
       - name: Cargo fmt
-        run: cargo fmt --all -- --check
+        # Not `--all`, which would also format Lore's `glob-match` in the submodule.
+        run: cargo fmt -- --check
       - name: Cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -19,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # `lore-rs` builds Lore's `glob-match` from it, and its tests read it.
+          submodules: true
       - uses: dtolnay/rust-toolchain@nightly
       - name: Generate minimal-version dependencies
         run: cargo -Zminimal-versions generate-lockfile
@@ -91,6 +98,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # `lore-rs` builds Lore's `glob-match` from it, and its tests read it.
+          submodules: true
       - name: Cargo test
         run: cargo test --workspace
       - name: Run the network fetch test
