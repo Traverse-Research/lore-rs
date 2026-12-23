@@ -525,6 +525,86 @@ impl Store {
         put_resolved_outcome(completion, result)
     }
 
+    /// Stores several buffers and publishes a mutable key naming each, in one
+    /// call: [`Self::put_resolved`] for a batch, which Lore writes
+    /// concurrently in one FFI round trip rather than one per item. The
+    /// results come back in the order the items were given.
+    ///
+    /// **One failed item does not fail the call**, as for [`Self::put_many`].
+    /// The outer error is left for what goes wrong with the call as a whole.
+    ///
+    /// The items are written concurrently, so no item is stored or published
+    /// before another of the same batch: a caller that needs one key to name
+    /// content only once another's is there puts them in separate calls.
+    ///
+    /// Same rules as [`Self::put_resolved`] otherwise, with `backend`
+    /// applying to every item.
+    ///
+    /// This corresponds to `lore_sys::Lore::lore_storage_put_resolved`.
+    #[allow(clippy::type_complexity)]
+    pub fn put_resolved_many(
+        &self,
+        backend: Backend,
+        items: &[PutResolvedItem<'_>],
+    ) -> Result<Vec<Result<PutResolvedOutcome, LoreError>>, LoreError> {
+        let raw_items = items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| StoragePutResolvedItem {
+                // The position is the id, as for `Self::put_many`.
+                id: index as u64,
+                partition: item.repository.to_raw(),
+                key: item.key.to_raw(),
+                context: item.context.to_raw(),
+                data: item.data,
+                remote_write: item.options.remote_write,
+                local_cache: item.options.local_cache,
+                fixed_size_chunk: item.options.fixed_size_chunk,
+            })
+            .collect::<Vec<_>>();
+
+        let mut completions: Vec<Option<(Address, lore_error_code_t, bool, bool)>> =
+            vec![None; items.len()];
+
+        let result = crate::call::storage_put_resolved(
+            self.lore,
+            PUT_RESOLVED,
+            &self.globals.with_backend(backend),
+            StoragePutResolvedArgs {
+                handle: self.handle,
+                items: &raw_items,
+            },
+            |event| {
+                crate::log_event(&event);
+
+                if let Ok(Event::StoragePutItemComplete {
+                    id,
+                    address,
+                    error_code,
+                    stored_local,
+                    stored_remote,
+                }) = event
+                {
+                    // An id from outside the batch leaves the item it was
+                    // meant for unreported, which fails the batch below.
+                    if let Some(slot) = usize::try_from(id)
+                        .ok()
+                        .and_then(|index| completions.get_mut(index))
+                    {
+                        *slot = Some((
+                            Address::from_raw(address),
+                            error_code,
+                            stored_local,
+                            stored_remote,
+                        ));
+                    }
+                }
+            },
+        );
+
+        put_resolved_outcomes(completions, result)
+    }
+
     /// What this store holds for `address`, without fetching its bytes, or
     /// [`None`] when neither this store nor the server has it.
     ///
@@ -1604,6 +1684,49 @@ fn put_resolved_outcome(
     })
 }
 
+/// Folds what a batch of resolved puts reported into one result per item, in
+/// the order the items were given, by the same rules as [`put_outcomes`].
+#[allow(clippy::type_complexity)]
+fn put_resolved_outcomes(
+    completions: Vec<Option<(Address, lore_error_code_t, bool, bool)>>,
+    result: Result<(), LoreError>,
+) -> Result<Vec<Result<PutResolvedOutcome, LoreError>>, LoreError> {
+    if completions.iter().any(Option::is_none) {
+        result?;
+        return Err(LoreError::MissingEvent {
+            command: PUT_RESOLVED,
+            expected: "storage_put_item_complete",
+        });
+    }
+
+    let outcomes: Vec<Result<PutResolvedOutcome, LoreError>> = completions
+        .into_iter()
+        .flatten()
+        .map(
+            |(address, code, stored_local, stored_remote)| match ErrorCode::from_raw(code) {
+                None => Ok(PutResolvedOutcome {
+                    address,
+                    stored_local,
+                    stored_remote,
+                }),
+                // As for a put, the call's messages only count its failed
+                // items, so an item's code is all there is to report.
+                Some(code) => Err(LoreError::Failed {
+                    command: PUT_RESOLVED,
+                    code,
+                    messages: Vec::new(),
+                }),
+            },
+        )
+        .collect();
+
+    if outcomes.iter().all(Result::is_ok) {
+        result?;
+    }
+
+    Ok(outcomes)
+}
+
 impl Drop for Store {
     /// Closes the handle. Lore spawns the store's flush rather than waiting
     /// for it; see [`Lore::shutdown`] for what that means at process exit,
@@ -1951,5 +2074,74 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, LoreError::Call { .. }));
+    }
+
+    fn put_complete(
+        tag: u8,
+        error_code: lore_error_code_t,
+    ) -> Option<(Address, lore_error_code_t, bool, bool)> {
+        Some((
+            address(tag),
+            error_code,
+            true,
+            error_code == LORE_ERROR_CODE_NONE,
+        ))
+    }
+
+    fn put_call_failed() -> Result<(), LoreError> {
+        Err(LoreError::Call {
+            command: PUT_RESOLVED,
+            status: 1,
+            messages: vec!["1/2 items failed".to_owned()],
+        })
+    }
+
+    #[test]
+    fn a_failed_resolved_put_fails_only_its_own_item() {
+        let outcomes = put_resolved_outcomes(
+            vec![
+                put_complete(1, LORE_ERROR_CODE_NONE),
+                put_complete(2, LORE_ERROR_CODE_ADDRESS_NOT_FOUND),
+            ],
+            put_call_failed(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            outcomes[0].as_ref().unwrap(),
+            &PutResolvedOutcome {
+                address: address(1),
+                stored_local: true,
+                stored_remote: true,
+            }
+        );
+        assert!(matches!(
+            outcomes[1],
+            Err(LoreError::Failed {
+                command: PUT_RESOLVED,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn an_unreported_resolved_put_fails_the_batch() {
+        let error =
+            put_resolved_outcomes(vec![put_complete(1, LORE_ERROR_CODE_NONE), None], Ok(()))
+                .unwrap_err();
+        assert!(matches!(error, LoreError::MissingEvent { .. }));
+    }
+
+    #[test]
+    fn a_resolved_put_call_failure_no_item_accounts_for_fails_the_batch() {
+        let error = put_resolved_outcomes(
+            vec![put_complete(1, LORE_ERROR_CODE_NONE)],
+            put_call_failed(),
+        )
+        .unwrap_err();
+        assert!(matches!(error, LoreError::Call { .. }));
+        assert!(put_resolved_outcomes(Vec::new(), Ok(()))
+            .unwrap()
+            .is_empty());
     }
 }
